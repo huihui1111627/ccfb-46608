@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>束搜索解码可视化 · 古树巡查报告模型</title>
+<style>
+  :root {
+    --bg: #f4f6f3; --panel: #ffffff; --ink: #1f2d20; --muted: #6b7a6c;
+    --line: #d9e0d6; --green: #2e7d32; --green-soft: #e6f2e6;
+    --red: #b3261e; --red-soft: #fbe9e7; --amber: #9a6700; --amber-soft: #fff6e0;
+    --blue: #1565c0; --blue-soft: #e8f1fb;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--ink); background: var(--bg); }
+  header { background: var(--green); color: #fff; padding: 16px 24px; }
+  header h1 { margin: 0; font-size: 18px; }
+  header p { margin: 4px 0 0; opacity: .85; font-size: 13px; }
+  main { display: grid; grid-template-columns: 320px 1fr; gap: 16px; padding: 16px 24px; align-items: start; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .panel h2 { font-size: 15px; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 3px; }
+  input, textarea, select { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; font-family: inherit; }
+  textarea { resize: vertical; min-height: 44px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  button { margin-top: 14px; width: 100%; padding: 10px; border: 0; border-radius: 8px; background: var(--green); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+  button:hover { filter: brightness(1.08); }
+  button:disabled { background: #9ab39b; cursor: wait; }
+  .hint { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .badge.kept { background: var(--green-soft); color: var(--green); }
+  .badge.pruned-exp { background: var(--amber-soft); color: var(--amber); }
+  .badge.pruned-beam { background: var(--red-soft); color: var(--red); }
+  .badge.tie { background: #f3e8fd; color: #6a1b9a; }
+  .badge.finished { background: var(--blue-soft); color: var(--blue); }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; margin: 6px 0; }
+  th, td { border: 1px solid var(--line); padding: 4px 7px; text-align: right; white-space: nowrap; }
+  th { background: #f0f4ef; font-weight: 600; }
+  td.txt, th.txt { text-align: left; white-space: normal; }
+  tr.row-kept { background: #f4faf4; }
+  tr.row-finished { background: #f2f7fd; }
+  tr.row-pruned { color: var(--muted); }
+  .num { font-variant-numeric: tabular-nums; }
+  .muted { color: var(--muted); }
+  .group-block { border: 1px solid var(--line); border-radius: 8px; margin: 10px 0; overflow: hidden; }
+  .group-head { background: #eef3ed; padding: 8px 12px; font-weight: 600; font-size: 13px; display: flex; justify-content: space-between; cursor: pointer; }
+  .group-body { padding: 10px 12px; }
+  .collapsed .group-body { display: none; }
+  .step-block { border-left: 3px solid var(--green); margin: 12px 0; padding-left: 12px; }
+  .step-head { font-weight: 700; margin-bottom: 6px; }
+  .alpha-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .alpha-card { border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .alpha-card h3 { margin: 0 0 8px; font-size: 13px; color: var(--green); }
+  .result-item { border-bottom: 1px dashed var(--line); padding: 7px 0; }
+  .result-item:last-child { border-bottom: 0; }
+  .seq { font-weight: 600; }
+  .scores { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  details { margin-top: 4px; }
+  summary { cursor: pointer; font-size: 12px; color: var(--blue); }
+  .stop-eos { color: var(--blue); } .stop-stop { color: var(--amber); } .stop-max { color: var(--red); }
+  .stat-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
+  .stat { background: #f0f4ef; border-radius: 8px; padding: 8px 12px; font-size: 12px; }
+  .stat b { font-size: 15px; display: block; }
+  .error-box { background: var(--red-soft); color: var(--red); padding: 10px 14px; border-radius: 8px; margin-bottom: 12px; }
+  .token-chip { display: inline-block; background: #eef3ed; border: 1px solid var(--line); border-radius: 6px; padding: 0 6px; margin: 1px 2px; font-size: 12px; }
+  .token-chip.eos { background: var(--blue-soft); border-color: #b6d2f0; color: var(--blue); }
+  #loading { color: var(--muted); padding: 20px; }
+  .toolbar { display:flex; gap:8px; }
+  .toolbar button { margin-top: 10px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>束搜索解码可视化 · 古树名木巡查报告生成模型</h1>
+  <p>固定种子模拟模型 · 逐步概率 / 剪枝规则 / 束内得分 / 分组多样性 / 长度修正 全程可对账</p>
+</header>
+<main>
+  <section class="panel" id="formPanel">
+    <h2>解码设置</h2>
+    <label>随机种子 seed</label>
+    <input id="seed" type="number" value="42">
+    <div class="grid2">
+      <div><label>词表大小（含 EOS）</label><input id="vocabSize" type="number" value="12" min="3" max="60"></div>
+      <div><label>softmax 温度</label><input id="temperature" type="number" value="0.9" step="0.1" min="0.1"></div>
+    </div>
+    <div class="grid2">
+      <div><label>束宽 beamWidth</label><input id="beamWidth" type="number" value="3" min="1"></div>
+      <div><label>每候选扩展数 E</label><input id="expansion" type="number" value="3" min="1"></div>
+    </div>
+    <div class="grid2">
+      <div><label>分组数 groups</label><input id="groups" type="number" value="2" min="1"></div>
+      <div><label>多样性扣分 λ</label><input id="penalty" type="number" value="0.5" step="0.1" min="0"></div>
+    </div>
+    <div class="grid2">
+      <div><label>最大长度</label><input id="maxLength" type="number" value="6" min="1"></div>
+      <div><label>返回前 K 个完整结果</label><input id="topK" type="number" value="4" min="1"></div>
+    </div>
+    <label>长度修正强度 α 列表（逗号分隔，并排对比）</label>
+    <input id="alphas" value="0, 0.6, 1.2">
+    <div class="hint">α=0 不修正（原始对数概率）；α 越大越偏向长序列</div>
+    <label>提示词 prompt（token id，逗号分隔；可空）</label>
+    <input id="prompt" placeholder="例如 0,1 或留空从句首开始">
+    <label>停止词（每行一组 token id，逗号分隔；可跨行边界）</label>
+    <textarea id="stopPhrases" placeholder="例如：&#10;2,3&#10;5"></textarea>
+    <label>收集满多少个完整结果后整体停止（0 = 束宽×分组数）</label>
+    <input id="requiredFinished" type="number" value="0" min="0">
+    <div class="toolbar">
+      <button id="runBtn">生成并查看过程</button>
+    </div>
+  </section>
+
+  <section class="panel" id="resultPanel">
+    <h2>生成过程与结果</h2>
+    <div id="error" class="error-box" style="display:none"></div>
+    <div id="empty" class="muted">在左侧调整设置后点击「生成并查看过程」。所有结果由固定种子的确定性模型产生，同一请求多次运行完全一致。</div>
+    <div id="content" style="display:none"></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = (x, d=4) => (x === null || x === undefined) ? '' : Number(x).toFixed(d);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function parseIdList(str) {
+  return str.split(',').map(s => s.trim()).filter(Boolean).map(s => {
+    const n = Number(s);
+    if (!Number.isInteger(n)) throw new Error('无法解析 token id: ' + s);
+    return n;
+  });
+}
+
+function buildRequest() {
+  const alphas = $('alphas').value.split(',').map(s => s.trim()).filter(Boolean).map(Number);
+  if (alphas.some(a => !(a >= 0))) throw new Error('长度修正 α 必须是非负数字');
+  const stopPhrases = $('stopPhrases').value.split('\n').map(l => l.trim()).filter(Boolean).map(line => parseIdList(line));
+  return {
+    seed: Number($('seed').value),
+    vocabSize: Number($('vocabSize').value),
+    temperature: Number($('temperature').value),
+    decode: {
+      beamWidth: Number($('beamWidth').value),
+      expansionPerBeam: Number($('expansion').value),
+      groups: Number($('groups').value),
+      diversityPenalty: Number($('penalty').value),
+      maxLength: Number($('maxLength').value),
+      lengthAlphas: alphas,
+      topK: Number($('topK').value),
+      requiredFinished: Number($('requiredFinished').value) || 0,
+      prompt: parseIdList($('prompt').value),
+      stopPhrases,
+    }
+  };
+}
+
+const PRUNE_LABEL = {
+  expansion_limit: ['扩展剪枝：不在每候选 top-E 内', 'pruned-exp'],
+  beam_width: ['束宽剪枝：总分未进前 W', 'pruned-beam'],
+  tie_break: ['平局淘汰：同分但字典序更大', 'tie'],
+};
+const REASON_LABEL = { eos: '结束符 EOS', stop_phrase: '命中停止词', max_length: '达到最大长度' };
+
+function tokenChips(ids, vocab) {
+  return ids.map(id => {
+    const cls = id === vocab.length - 1 ? 'token-chip eos' : 'token-chip';
+    return `<span class="${cls}">${esc(vocab[id] ?? ('#'+id))}</span>`;
+  }).join('');
+}
+
+function renderStats(resp) {
+  const d = resp.divergence;
+  const eff = resp.effective;
+  return `<div class="stat-row">
+    <div class="stat">整体停止原因<b class="stop-${resp.stopReason === 'required_finished' ? 'stop' : resp.stopReason === 'no_alive_beam' ? 'max' : 'max'}">${esc(resp.stopReason)}</b></div>
+    <div class="stat">实际步数<b>${resp.steps.length}</b></div>
+    <div class="stat">完整结果数<b>${resp.allFinished.length}</b></div>
+    <div class="stat">分组数 / 束宽 / E<b>${eff.groups} / ${eff.beamWidth} / ${eff.expansionPerBeam}</b></div>
+    <div class="stat">组间平均距离<b>${fmt(d.meanTokenDistance, 3)}</b></div>
+    <div class="stat">各组最优序列去重数<b>${d.distinctBestSequences} / ${eff.groups}</b></div>
+  </div>
+  <div class="hint" style="margin-bottom:10px">组间两两距离（逐位差异 ÷ 较长长度）：${
+    d.pairwiseTokenDistance.map(p => `组${p.groupA}↔组${p.groupB}=${fmt(p.distance,3)}`).join('，') || '—'
+  }</div>`;
+}
+
+function renderRankings(resp) {
+  return `<h2 style="margin-top:18px">长度修正强度对比（同一批完整结果，不同 α 的排名）</h2>
+  <div class="alpha-grid">${resp.rankings.map(r => `
+    <div class="alpha-card">
+      <h3>α = ${fmt(r.alpha, 2)}</h3>
+      ${r.results.length === 0 ? '<div class="muted">无完整结果</div>' : r.results.map((res, idx) => `
+        <div class="result-item">
+          <div><span class="badge kept">#${idx+1}</span> <span class="seq">${tokenChips(res.tokens, resp.vocab)}</span></div>
+          <div class="scores">
+            原始总分 ${fmt(res.score)} ｜ 修正得分 <b>${fmt(res.normScores[resp.effective.lengthAlphas.indexOf(r.alpha)])}</b>
+            ｜ 长度 ${res.length} ｜ 组 ${res.group} ｜ <span class="stop-${res.finishReason === 'eos' ? 'eos' : res.finishReason === 'stop_phrase' ? 'stop' : 'max'}">${REASON_LABEL[res.finishReason] || res.finishReason}</span>
+            ${res.matchedPhrase && res.matchedPhrase.length ? '（' + res.matchedPhrase.join(',') + '）' : ''}
+          </div>
+          <details><summary>逐步对账（${res.stepLogProbs.length} 步，对数概率之和应等于原始总分）</summary>
+            <table><thead><tr><th>步</th><th class="txt">token</th><th>概率</th><th>对数概率</th><th>累计和</th></tr></thead><tbody>
+            ${(() => {
+              let sum = 0;
+              return res.stepLogProbs.map((lp, i) => {
+                sum += lp;
+                return `<tr><td>${i+1}</td><td class="txt">${esc(resp.vocab[res.tokens[i]])}</td><td class="num">${fmt(res.stepProbs[i], 5)}</td><td class="num">${fmt(lp, 5)}</td><td class="num">${fmt(sum, 5)}</td></tr>`;
+              }).join('');
+            })()}
+            </tbody></table>
+          </details>
+        </div>`).join('')}
+    </div>`).join('')}
+  </div>`;
+}
+
+function childBadge(c) {
+  if (c.finished) return `<span class="badge finished">完成：${REASON_LABEL[c.finishReason] || c.finishReason}</span>`;
+  if (c.kept) return '<span class="badge kept">保留进束</span>';
+  const [label, cls] = PRUNE_LABEL[c.prunedBy] || [c.prunedBy, 'tie'];
+  return `<span class="badge ${cls}">${label}</span>`;
+}
+
+function renderSteps(resp) {
+  return `<h2 style="margin-top:18px">逐步追踪</h2>` + resp.steps.map(step => `
+    <div class="step-block">
+      <div class="step-head">第 ${step.step} 步</div>
+      ${step.groups.map((g, gi) => `
+        <div class="group-block" data-group="${gi}">
+          <div class="group-head" onclick="this.parentElement.classList.toggle('collapsed')">
+            <span>组 ${gi}</span>
+            <span class="muted">${g.children.length} 个扩展后继 ｜ 束内 ${g.beam.length} ｜ 本步完成 ${g.finishedAdded.length}</span>
+          </div>
+          <div class="group-body">
+            ${g.selectedByEarlier.length ? `<div class="hint">前组本步已选词（用于多样性扣分）：${g.selectedByEarlier.map((list, hi) => `组${hi}: ${list.map(t => '<span class="token-chip">'+esc(resp.vocab[t])+'</span>').join('')}`).join('　')}</div>` : '<div class="hint">本组是第 0 组，无多样性扣分。</div>'}
+            <table><thead><tr>
+              <th>父束#</th><th class="txt">候选 token</th><th>模型概率</th><th>对数概率</th>
+              <th>扣分前累计分</th><th>多样性扣分</th><th>调整后总分</th><th class="txt">去向 / 剪枝规则</th>
+            </tr></thead><tbody>
+            ${g.children.map(c => `
+              <tr class="${c.finished ? 'row-finished' : c.kept ? 'row-kept' : 'row-pruned'}">
+                <td>${c.parentBeam}</td>
+                <td class="txt">${esc(c.token)} <span class="muted">#${c.tokenId}</span></td>
+                <td class="num">${fmt(c.prob, 5)}</td>
+                <td class="num">${fmt(c.logProb, 5)}</td>
+                <td class="num">${fmt(c.baseScore, 5)}</td>
+                <td class="num">${c.penalty ? fmt(c.penalty, 4) : '—'}</td>
+                <td class="num">${fmt(c.adjusted, 5)}</td>
+                <td class="txt">${childBadge(c)}</td>
+              </tr>`).join('')}
+            </tbody></table>
+            <div class="hint">剪枝后束内保留（按调整后总分降序，同分按 token 序列字典序）：</div>
+            ${g.beam.length ? `<table><thead><tr><th>名次</th><th class="txt">候选序列</th><th>累计对数概率</th></tr></thead><tbody>
+              ${g.beam.map(b => `<tr><td>${b.rank}</td><td class="txt">${tokenChips(b.tokens, resp.vocab)}</td><td class="num">${fmt(b.score, 5)}</td></tr>`).join('')}
+            </tbody></table>` : '<div class="muted">本束已无存活候选。</div>'}
+            ${g.finishedAdded.length ? `<div class="hint">本步进入完成池：</div><table><thead><tr><th class="txt">序列</th><th>得分</th><th class="txt">原因</th></tr></thead><tbody>
+              ${g.finishedAdded.map(b => `<tr><td class="txt">${tokenChips(b.tokens, resp.vocab)}</td><td class="num">${fmt(b.score, 5)}</td><td class="txt">${REASON_LABEL[b.reason] || b.reason}${b.matchedPhrase && b.matchedPhrase.length ? ' ['+b.matchedPhrase.join(',')+']' : ''}</td></tr>`).join('')}
+            </tbody></table>` : ''}
+          </div>
+        </div>`).join('')}
+    </div>`).join('');
+}
+
+async function run() {
+  $('error').style.display = 'none';
+  let body;
+  try { body = buildRequest(); } catch (e) {
+    $('error').textContent = e.message; $('error').style.display = 'block'; return;
+  }
+  const btn = $('runBtn'); btn.disabled = true; btn.textContent = '生成中…';
+  try {
+    const r = await fetch('/api/generate', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || ('HTTP ' + r.status));
+    $('empty').style.display = 'none';
+    $('content').style.display = 'block';
+    $('content').innerHTML = renderStats(data) + renderRankings(data) + renderSteps(data);
+  } catch (e) {
+    $('error').textContent = '请求失败：' + e.message; $('error').style.display = 'block';
+  } finally {
+    btn.disabled = false; btn.textContent = '生成并查看过程';
+  }
+}
+$('runBtn').addEventListener('click', run);
+</script>
+</body>
+</html>
